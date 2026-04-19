@@ -1,0 +1,105 @@
+// Thin Node.js client for the OTP Service HTTP API.
+//
+// Requires: Node 18+ (uses global fetch).
+//
+// Usage:
+//   import { OTPClient } from './otp-client.js'
+//   const client = new OTPClient({ apiKey: 'YOUR_API_KEY', baseUrl: 'https://otp.example.com' })
+//   const resp = await client.sendOtp({ phone: '+218911234567', channel: 'sms' })
+//   await client.verifyOtp({ phone: '+218911234567', code: '123456' })
+
+export class OTPClientError extends Error {
+  constructor(status, payload) {
+    super(`OTP API error ${status}: ${JSON.stringify(payload)}`)
+    this.status = status
+    this.payload = payload
+  }
+}
+
+export class OTPClient {
+  constructor({ apiKey, baseUrl, timeoutMs = 15000 }) {
+    if (!apiKey) throw new Error('apiKey is required')
+    if (!baseUrl) throw new Error('baseUrl is required')
+    this.apiKey = apiKey
+    this.baseUrl = baseUrl.replace(/\/+$/, '')
+    this.timeoutMs = timeoutMs
+  }
+
+  async _request(method, path, body) {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs)
+    try {
+      const res = await fetch(`${this.baseUrl}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      })
+      let payload
+      try {
+        payload = await res.json()
+      } catch {
+        payload = { raw: await res.text() }
+      }
+      if (!res.ok) throw new OTPClientError(res.status, payload)
+      return payload
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+
+  sendOtp({
+    phone,
+    channel = 'push',
+    language = 'en',
+    referenceId,
+    otpCode,
+    message,
+    email,
+    expiresIn,
+  }) {
+    const body = {
+      phone_number: phone,
+      delivery_channel: channel,
+      language,
+    }
+    if (referenceId !== undefined) body.reference_id = referenceId
+    if (otpCode !== undefined) body.otp_code = otpCode
+    if (message !== undefined) body.message = message
+    if (email !== undefined) body.email = email
+    if (expiresIn !== undefined) body.expires_in = expiresIn
+    return this._request('POST', '/api/v1/otp/send', body)
+  }
+
+  verifyOtp({ phone, code, referenceId }) {
+    const body = { phone_number: phone, otp_code: code }
+    if (referenceId !== undefined) body.reference_id = referenceId
+    return this._request('POST', '/api/v1/otp/verify', body)
+  }
+
+  getStatus(referenceId) {
+    return this._request('GET', `/api/v1/otp/status/${encodeURIComponent(referenceId)}`)
+  }
+
+  scheduleOtp({ phone, scheduledAt, channel = 'push', language = 'en', referenceId }) {
+    const body = {
+      phone_number: phone,
+      scheduled_at: scheduledAt,
+      delivery_channel: channel,
+      language,
+    }
+    if (referenceId !== undefined) body.reference_id = referenceId
+    return this._request('POST', '/api/v1/otp/schedule', body)
+  }
+
+  cancelScheduled(entryId) {
+    return this._request('DELETE', `/api/v1/otp/schedule/${entryId}`)
+  }
+
+  usage() {
+    return this._request('GET', '/api/v1/usage')
+  }
+}
