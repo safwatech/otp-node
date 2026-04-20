@@ -121,6 +121,10 @@ export class OTPClient {
     return this._request('DELETE', `/api/v1/totp/enrollment/${encodeURIComponent(phone)}`)
   }
 
+  generateBackupCodes(phone) {
+    return this._request('POST', '/api/v1/totp/backup-codes', { phone_number: phone })
+  }
+
   // --- Silent / push-approval auth ---
 
   requestAuth({ phone, context, allowSilent = false }) {
