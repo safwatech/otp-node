@@ -102,4 +102,55 @@ export class OTPClient {
   usage() {
     return this._request('GET', '/api/v1/usage')
   }
+
+  // --- TOTP (authenticator-as-alternative-to-SMS) ---
+
+  enrollTotp({ phone }) {
+    return this._request('POST', '/api/v1/totp/enroll', { phone_number: phone })
+  }
+
+  verifyTotp({ phone, code }) {
+    return this._request('POST', '/api/v1/totp/verify', { phone_number: phone, code })
+  }
+
+  totpStatus(phone) {
+    return this._request('GET', `/api/v1/totp/status/${encodeURIComponent(phone)}`)
+  }
+
+  unenrollTotp(phone) {
+    return this._request('DELETE', `/api/v1/totp/enrollment/${encodeURIComponent(phone)}`)
+  }
+
+  // --- Silent / push-approval auth ---
+
+  requestAuth({ phone, context, allowSilent = false }) {
+    const body = { phone_number: phone, allow_silent: allowSilent }
+    if (context !== undefined) body.context = context
+    return this._request('POST', '/api/v1/auth/request', body)
+  }
+
+  getAuthRequest(requestId) {
+    return this._request('GET', `/api/v1/auth/request/${encodeURIComponent(requestId)}`)
+  }
+
+  cancelAuthRequest(requestId) {
+    return this._request('DELETE', `/api/v1/auth/request/${encodeURIComponent(requestId)}`)
+  }
+
+  /**
+   * Poll getAuthRequest until the request reaches a terminal state
+   * (approved / denied / expired / cancelled) or the timeout elapses.
+   * Returns the final poll response.
+   */
+  async waitForAuth(requestId, { timeoutMs = 120_000, pollIntervalMs = 2000 } = {}) {
+    const terminal = new Set(['approved', 'denied', 'expired', 'cancelled'])
+    const deadline = Date.now() + timeoutMs
+    let last = await this.getAuthRequest(requestId)
+    while (!terminal.has(last?.result?.status)) {
+      if (Date.now() >= deadline) return last
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
+      last = await this.getAuthRequest(requestId)
+    }
+    return last
+  }
 }
