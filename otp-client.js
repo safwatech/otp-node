@@ -191,4 +191,42 @@ export class OTPClient {
     }
     return last
   }
+
+  // --- WebAuthn / passkeys ---
+
+  webauthnRegister({ subjectValue, subjectType = 'email', redirectUrl }) {
+    return this._request('POST', '/api/v1/webauthn/register', {
+      subject_type: subjectType,
+      subject_value: subjectValue,
+      redirect_url: redirectUrl,
+    })
+  }
+
+  webauthnAuthenticate({ subjectValue, subjectType = 'email', redirectUrl }) {
+    return this._request('POST', '/api/v1/webauthn/authenticate', {
+      subject_type: subjectType,
+      subject_value: subjectValue,
+      redirect_url: redirectUrl,
+    })
+  }
+
+  getWebauthn(requestId) {
+    return this._request('GET', `/api/v1/webauthn/${encodeURIComponent(requestId)}`)
+  }
+
+  cancelWebauthn(requestId) {
+    return this._request('DELETE', `/api/v1/webauthn/${encodeURIComponent(requestId)}`)
+  }
+
+  async waitForWebauthn(requestId, { timeoutMs = 300_000, pollIntervalMs = 2000 } = {}) {
+    const terminal = new Set(['completed', 'failed', 'expired'])
+    const deadline = Date.now() + timeoutMs
+    let last = await this.getWebauthn(requestId)
+    while (!terminal.has(last?.result?.status)) {
+      if (Date.now() >= deadline) return last
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
+      last = await this.getWebauthn(requestId)
+    }
+    return last
+  }
 }
