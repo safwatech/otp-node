@@ -125,6 +125,40 @@ export class OTPClient {
     return this._request('POST', '/api/v1/totp/backup-codes', { phone_number: phone })
   }
 
+  // --- Magic links ---
+
+  sendMagicLink({ email, redirectUrl, context, ttlSeconds }) {
+    const body = { email }
+    if (redirectUrl !== undefined) body.redirect_url = redirectUrl
+    if (context !== undefined) body.context = context
+    if (ttlSeconds !== undefined) body.ttl_seconds = ttlSeconds
+    return this._request('POST', '/api/v1/magic-link/send', body)
+  }
+
+  getMagicLink(requestId) {
+    return this._request('GET', `/api/v1/magic-link/${encodeURIComponent(requestId)}`)
+  }
+
+  cancelMagicLink(requestId) {
+    return this._request('DELETE', `/api/v1/magic-link/${encodeURIComponent(requestId)}`)
+  }
+
+  /**
+   * Poll getMagicLink until the request reaches a terminal state
+   * (consumed / expired / cancelled) or the timeout elapses.
+   */
+  async waitForMagicLink(requestId, { timeoutMs = 900_000, pollIntervalMs = 3000 } = {}) {
+    const terminal = new Set(['consumed', 'expired', 'cancelled'])
+    const deadline = Date.now() + timeoutMs
+    let last = await this.getMagicLink(requestId)
+    while (!terminal.has(last?.result?.status)) {
+      if (Date.now() >= deadline) return last
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
+      last = await this.getMagicLink(requestId)
+    }
+    return last
+  }
+
   // --- Silent / push-approval auth ---
 
   requestAuth({ phone, context, allowSilent = false }) {
