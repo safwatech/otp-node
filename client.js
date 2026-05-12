@@ -1,50 +1,79 @@
-// Thin Node.js client for the OTP Service HTTP API.
+// Node.js client for the Safwatech OTP / verification HTTP API.
 //
 // Requires: Node 18+ (uses global fetch).
 //
 // Usage:
-//   import { OTPClient } from './otp-client.js'
-//   const client = new OTPClient({ apiKey: 'YOUR_API_KEY', baseUrl: 'https://otp.example.com' })
+//   import { OTPClient } from '@safwatech/otp'
+//   const client = new OTPClient({ apiKey: 'sk_test_…', baseUrl: 'https://otp.safwatech.com.ly' })
 //   const resp = await client.sendOtp({ phone: '+218911234567', channel: 'sms' })
 //   await client.verifyOtp({ phone: '+218911234567', code: '123456' })
 
+const SDK_VERSION = '0.1.0'
+const DEFAULT_USER_AGENT = `safwatech-otp-node/${SDK_VERSION}`
+
 export class OTPClientError extends Error {
-  constructor(status, payload) {
+  /**
+   * @param {number} status        HTTP status code.
+   * @param {any}    payload       Decoded JSON body (or `{ raw }` fallback).
+   * @param {number|null} retryAfter `Retry-After` header on 429s, in seconds.
+   */
+  constructor(status, payload, retryAfter = null) {
     super(`OTP API error ${status}: ${JSON.stringify(payload)}`)
+    this.name = 'OTPClientError'
     this.status = status
     this.payload = payload
+    this.retryAfter = retryAfter
   }
 }
 
 export class OTPClient {
-  constructor({ apiKey, baseUrl, timeoutMs = 15000 }) {
+  constructor({ apiKey, baseUrl, timeoutMs = 15000, userAgent = DEFAULT_USER_AGENT, fetch: fetchImpl } = {}) {
     if (!apiKey) throw new Error('apiKey is required')
     if (!baseUrl) throw new Error('baseUrl is required')
     this.apiKey = apiKey
     this.baseUrl = baseUrl.replace(/\/+$/, '')
     this.timeoutMs = timeoutMs
+    this.userAgent = userAgent
+    this._fetch = fetchImpl ?? globalThis.fetch
+    if (typeof this._fetch !== 'function') {
+      throw new Error('No fetch implementation available; use Node 18+ or pass { fetch }')
+    }
   }
 
-  async _request(method, path, body) {
+  async _request(method, path, body, { query } = {}) {
+    const url = new URL(this.baseUrl + path)
+    if (query) {
+      for (const [k, v] of Object.entries(query)) {
+        if (v !== undefined && v !== null) url.searchParams.set(k, String(v))
+      }
+    }
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs)
     try {
-      const res = await fetch(`${this.baseUrl}${path}`, {
+      const res = await this._fetch(url.toString(), {
         method,
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           'Content-Type': 'application/json',
+          'User-Agent': this.userAgent,
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       })
+      // `res.body` is a stream and can only be consumed once — read text first,
+      // then attempt JSON parse, so the non-JSON fallback path doesn't error.
+      const text = await res.text()
       let payload
       try {
-        payload = await res.json()
+        payload = text === '' ? {} : JSON.parse(text)
       } catch {
-        payload = { raw: await res.text() }
+        payload = { raw: text }
       }
-      if (!res.ok) throw new OTPClientError(res.status, payload)
+      if (!res.ok) {
+        const ra = res.headers.get('retry-after')
+        const retryAfter = ra != null && /^\d+$/.test(ra) ? Number(ra) : null
+        throw new OTPClientError(res.status, payload, retryAfter)
+      }
       return payload
     } finally {
       clearTimeout(timeout)
@@ -97,6 +126,16 @@ export class OTPClient {
 
   cancelScheduled(entryId) {
     return this._request('DELETE', `/api/v1/otp/schedule/${entryId}`)
+  }
+
+  /**
+   * List scheduled OTPs for this API key.
+   * @param {{ status?: string, page?: number, pageSize?: number }} [opts]
+   */
+  listScheduled({ status, page = 1, pageSize = 25 } = {}) {
+    return this._request('GET', '/api/v1/otp/schedule', undefined, {
+      query: { status, page, page_size: pageSize },
+    })
   }
 
   usage() {

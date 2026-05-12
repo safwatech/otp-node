@@ -1,0 +1,52 @@
+{
+  "name": "@safwatech/otp",
+  "version": "0.1.0",
+  "description": "Official Node.js SDK for the Safwatech OTP / verification platform (OTP, TOTP, magic links, silent push, WebAuthn).",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "webhooks.js",
+    "types/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "keywords": [
+    "otp",
+    "totp",
+    "2fa",
+    "authentication",
+    "passwordless",
+    "magic-link",
+    "webauthn",
+    "safwatech"
+  ],
+  "author": "Safwatech <dev@safwatech.com.ly>",
+  "license": "MIT",
+  "homepage": "https://otp.safwatech.com.ly",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/safwatech/otp-node.git"
+  },
+  "bugs": {
+    "url": "https://github.com/safwatech/otp-node/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

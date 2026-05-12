@@ -1,0 +1,30 @@
+name: release-please
+
+# Runs on the public mirror (github.com/safwatech/otp-node), not the
+# upstream monorepo. Opens/updates a release PR from Conventional Commits;
+# merging it bumps package.json + CHANGELOG.md and tags `vX.Y.Z`, which
+# fires publish.yml.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
